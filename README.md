@@ -28,7 +28,7 @@ python run_demo.py
 | Domaines | Détection, analyse de journaux, contrôle d'accès, sécurité cloud et réseau |
 | État | Prototype pédagogique, non validé sur un compte Snowflake réel |
 
-### 🔎 [Ouvrir le tableau de bord interactif](https://amalkaraoud.github.io/snowflake-securite-reseaux/)
+###  [Ouvrir le tableau de bord interactif](https://amalkaraoud.github.io/snowflake-securite-reseaux/)
 
 Cliquez sur **Replay the attack** pour rejouer l'attaque, activez **Enforce MFA** ou **Network policy**, puis cliquez sur une connexion pour suivre la jointure `LOGIN_HISTORY → SESSIONS → QUERY_HISTORY`. L'interface du tableau de bord est en anglais.
 
@@ -44,7 +44,7 @@ Cliquez sur **Replay the attack** pour rejouer l'attaque, activez **Enforce MFA*
 | Livrable | Emplacement |
 |---|---|
 | Rapport (13 pages) | [PDF](rapport/Rapport_Snowflake_Karaoud_Ghozzi.pdf) · [Word](rapport/Rapport_Snowflake_Karaoud_Ghozzi.docx) |
-| Soutenance (16 diapositives dont 5 annexes) | [PowerPoint](presentation/Soutenance_Snowflake_Karaoud_Ghozzi.pptx) · [aperçu PDF](presentation/Soutenance_Snowflake_Karaoud_Ghozzi_apercu.pdf) |
+| Présentation (16 diapositives dont 5 annexes) | [PowerPoint](presentation/Soutenance_Snowflake_Karaoud_Ghozzi.pptx) · [aperçu PDF](presentation/Soutenance_Snowflake_Karaoud_Ghozzi_apercu.pdf) |
 | Démonstration | [vidéo](demo/Demo_Snowflake_Karaoud_Ghozzi.mp4) · [sortie texte](code/demo_output/demo_run.txt) |
 | Code de détection et laboratoire | [`code/`](code) |
 | Preuves (essais et captures réseau) | [`preuves/`](preuves) |
