@@ -1,0 +1,304 @@
+
+==============================================================================
+Snowflake 2024 (UNC5537): forensic reconstruction demo
+Synthetic logs, fictional account EXAMPLECO. Read-only analysis, no live systems.
+==============================================================================
+
+==============================================================================
+STEP 1/5  Build the simulated environment (synthetic audit logs)
+==============================================================================
+  wrote   171 rows  LOGIN_HISTORY  -> lab/data/login_history.jsonl
+  wrote   167 rows  SESSIONS       -> lab/data/sessions.jsonl
+  wrote   813 rows  QUERY_HISTORY  -> lab/data/query_history.jsonl
+  171 logins, 167 sessions, 813 queries, 6 users, 30 days. Attacker rows are log entries only.
+
+==============================================================================
+STEP 2/5  Detection rules SF-01..SF-05
+==============================================================================
+
+SF-01  Suspicious client application (FROSTBITE / rapeflake, DBeaver Ultimate)  ->  2 finding(s)
+  [CRITICAL] 2024-04-14 03:12:29  CONTRACTOR_JSMITH  203.0.113.61  session 19250007069268
+      - client application = 'rapeflake'  ->  FROSTBITE, UNC5537's custom
+          recon utility (self-named 'rapeflake')
+      - client OS = Windows Server 2022  (server OS used as a desktop client:
+          unusual)
+      - auth = PASSWORD, 5 queries in session
+      ATT&CK: T1078.004 Valid Accounts: Cloud Accounts; T1588.002 Obtain
+        Capabilities: Tool
+  [HIGH    ] 2024-04-15 22:47:31  CONTRACTOR_JSMITH  198.51.100.23  session 19250007071450
+      - client application = 'DBeaver_DBeaverUltimate'  ->  DBeaver Ultimate,
+          listed as an IOC by Snowflake (legitimate tool: verify with the
+          user)
+      - client OS = Windows Server 2022  (server OS used as a desktop client:
+          unusual)
+      - auth = PASSWORD, 12 queries in session
+      ATT&CK: T1078.004 Valid Accounts: Cloud Accounts; T1588.002 Obtain
+        Capabilities: Tool
+
+SF-02  Password-only login from an unusual IP  ->  2 finding(s)
+  [CRITICAL] 2024-04-14 03:12:29  CONTRACTOR_JSMITH  203.0.113.61
+      - first factor PASSWORD, second factor: none  (no MFA)
+      - 203.0.113.61 never seen for CONTRACTOR_JSMITH; baseline IPs:
+          192.0.2.80
+      - client JDBC_DRIVER 3.13.30
+      - off-hours: Sunday 03:12 UTC
+      - 2 failed logins from the same IP in the previous 30 min (users tried:
+          ANALYST_LMARTIN) -> testing a list of stolen credentials
+      ATT&CK: T1078.004 Valid Accounts: Cloud Accounts; T1110.004 Brute Force:
+        Credential Stuffing
+  [HIGH    ] 2024-04-15 22:47:31  CONTRACTOR_JSMITH  198.51.100.23
+      - first factor PASSWORD, second factor: none  (no MFA)
+      - 198.51.100.23 never seen for CONTRACTOR_JSMITH; baseline IPs:
+          192.0.2.80
+      - client JDBC_DRIVER 3.13.30
+      - off-hours: Monday 22:47 UTC
+      ATT&CK: T1078.004 Valid Accounts: Cloud Accounts
+
+SF-03  Accounts without MFA (root cause)  ->  2 finding(s)
+  [LOW     ] 2024-04-01 07:02:00  BI_SVC
+      - 34 password-only sign-ins between 01 Apr and 17 Apr
+      - source IPs: 192.0.2.50
+      - fix: enforce MFA (human) or key-pair / OAuth + TYPE=SERVICE (machine)
+      ATT&CK: M1032 Multi-factor Authentication
+  [LOW     ] 2024-04-01 10:42:38  CONTRACTOR_JSMITH
+      - 10 password-only sign-ins between 01 Apr and 17 Apr
+      - source IPs: 192.0.2.80, 198.51.100.23, 203.0.113.61
+      - fix: enforce MFA (human) or key-pair / OAuth + TYPE=SERVICE (machine)
+      ATT&CK: M1032 Multi-factor Authentication
+
+SF-04  Staging and exfiltration query pattern  ->  2 finding(s)
+  [MEDIUM  ] 2024-04-11 10:46:12  ANALYST_RCHEN  192.0.2.27  session 19250002959190
+      - stage RC_KPI_EXPORT: 1 COPY INTO, 1 GET; tables: DAILY_KPIS
+      - full chain: CREATE TEMP STAGE -> COPY INTO @stage -> GET
+      - unloads whole tables (SELECT *)
+      - risk score 4
+      ATT&CK: T1074.002 Data Staged: Remote Data Staging; T1560 Archive
+        Collected Data; T1567 Exfiltration Over Web Service
+  [CRITICAL] 2024-04-15 22:53:11  CONTRACTOR_JSMITH  198.51.100.23  session 19250007071450
+      - stage TMP_STG_7F3A: 3 COPY INTO, 3 GET; tables: CUSTOMERS, ORDERS,
+          LOYALTY_MEMBERS
+      - full chain: CREATE TEMP STAGE -> COPY INTO @stage -> GET
+      - unloads whole tables (SELECT *)
+      - bulk volume: 8,990,039 rows unloaded
+      - session opened with a password only (no MFA)
+      - session IP 198.51.100.23 is outside the corporate range
+      - session client 'DBeaver_DBeaverUltimate' is a known IOC
+      - risk score 10
+      ATT&CK: T1074.002 Data Staged: Remote Data Staging; T1560 Archive
+        Collected Data; T1567 Exfiltration Over Web Service
+
+SF-05  Sign-ins rejected by network policy  ->  2 finding(s)
+  [INFO    ] 2024-04-19 01:33:12  CONTRACTOR_JSMITH  198.51.100.23
+      - error 390422: Incoming request with IP/Token 198.51.100.23 is not
+          allowed to access Snowflake.
+      - the control worked, but the credential is still in the attacker's
+          hands
+      ATT&CK: M1035 Limit Access to Resource Over Network
+  [INFO    ] 2024-04-19 01:39:12  BI_SVC  203.0.113.61
+      - error 390422: Incoming request with IP/Token 203.0.113.61 is not
+          allowed to access Snowflake.
+      - the control worked, but the credential is still in the attacker's
+          hands
+      ATT&CK: M1035 Limit Access to Resource Over Network
+
+  Total: 10 findings (3 CRITICAL, 2 HIGH, 1 MEDIUM, 2 LOW, 2 INFO)
+
+==============================================================================
+STEP 3/5  The same hunts as SQL (SQLite stand-in for SNOWFLAKE.ACCOUNT_USAGE)
+==============================================================================
+
+  01_suspicious_clients.sql  Hunt 1: sessions opened by the client strings published as IOCs
+  CREATED_ON                USER_NAME          CLIENT_IP      APPLICATION              OS                   AUTH    
+  ------------------------  -----------------  -------------  -----------------------  -------------------  --------
+  2024-04-14T03:12:29.180Z  CONTRACTOR_JSMITH  203.0.113.61   rapeflake                Windows Server 2022  PASSWORD
+  2024-04-15T22:47:31.180Z  CONTRACTOR_JSMITH  198.51.100.23  DBeaver_DBeaverUltimate  Windows Server 2022  PASSWORD
+
+  02_password_only_new_ip.sql  Hunt 2: successful password-only logins (no second factor) from an IP that the
+  EVENT_TIME                USER_NAME          CLIENT_IP      FACTOR1   FACTOR2  PRIOR_FAILURES
+  ------------------------  -----------------  -------------  --------  -------  --------------
+  2024-04-14T03:12:29.000Z  CONTRACTOR_JSMITH  203.0.113.61   PASSWORD  -        2             
+  2024-04-15T22:47:31.000Z  CONTRACTOR_JSMITH  198.51.100.23  PASSWORD  -        0             
+
+  03_stage_exfil.sql  Hunt 3: sessions that ran the UNC5537 sequence
+  SESSION_ID      USER_NAME          CLIENT_IP      STARTED                   TEMP_STAGES  COPY_INTO  GETS  ROWS_UNLOADED
+  --------------  -----------------  -------------  ------------------------  -----------  ---------  ----  -------------
+  19250007071450  CONTRACTOR_JSMITH  198.51.100.23  2024-04-15T22:48:43.000Z  1            3          3     8,990,039    
+  19250002959190  ANALYST_RCHEN      192.0.2.27     2024-04-11T09:14:12.000Z  1            1          1     340          
+
+==============================================================================
+STEP 4/5  Attack timeline reconstructed from the logs
+==============================================================================
+
+  Sunday 14 April 2024
+  03:11:07  Credential testing ANALYST_LMARTIN   203.0.113.61  
+             > login FAILED 390100 Incorrect username or password was
+                 specified.
+               T1110.004 Credential Stuffing
+  03:11:48  Credential testing ANALYST_LMARTIN   203.0.113.61  
+             > login FAILED 390100 Incorrect username or password was
+                 specified.
+               T1110.004 Credential Stuffing
+  03:12:29  Initial access     CONTRACTOR_JSMITH 203.0.113.61  
+             > login OK  PASSWORD / no MFA  client=rapeflake
+               T1078.004 Valid Accounts: Cloud Accounts
+  03:13:16  Discovery          CONTRACTOR_JSMITH 203.0.113.61  
+             > SELECT CURRENT_ACCOUNT(), CURRENT_ORGANIZATION_NAME(),
+                 CURRENT_USER(), CURRENT_ROLE(), CURRENT_IP_ADDRESS(),
+                 CURRENT_SESSION()
+               T1033 System Owner/User Discovery
+  03:13:20  Discovery          CONTRACTOR_JSMITH 203.0.113.61  
+             > SHOW USERS  [FAIL]
+               T1087.004 Account Discovery: Cloud Account
+  03:13:23  Discovery          CONTRACTOR_JSMITH 203.0.113.61  
+             > SHOW GRANTS TO USER CONTRACTOR_JSMITH
+               T1069.003 Permission Groups Discovery: Cloud Groups
+  03:13:27  Discovery          CONTRACTOR_JSMITH 203.0.113.61  
+             > SHOW DATABASES
+               T1619 Cloud Storage Object Discovery
+  03:13:32  Discovery          CONTRACTOR_JSMITH 203.0.113.61  
+             > SHOW SCHEMAS IN DATABASE SALES_DB
+               T1619 Cloud Storage Object Discovery
+
+  Monday 15 April 2024
+  22:47:31  Initial access     CONTRACTOR_JSMITH 198.51.100.23 
+             > login OK  PASSWORD / no MFA  client=DBeaver_DBeaverUltimate
+               T1078.004 Valid Accounts: Cloud Accounts
+  22:48:43  Discovery          CONTRACTOR_JSMITH 198.51.100.23 
+             > SHOW TABLES IN SCHEMA SALES_DB.PUBLIC
+               T1619 Cloud Storage Object Discovery
+  22:49:08  Collection         CONTRACTOR_JSMITH 198.51.100.23 
+             > SELECT * FROM SALES_DB.PUBLIC.CUSTOMERS LIMIT 10
+               T1213.006 Data from Information Repositories: Databases
+  22:49:33  Collection         CONTRACTOR_JSMITH 198.51.100.23 
+             > SELECT * FROM SALES_DB.PUBLIC.ORDERS LIMIT 10
+               T1213.006 Data from Information Repositories: Databases
+  22:49:58  Collection         CONTRACTOR_JSMITH 198.51.100.23 
+             > SELECT * FROM SALES_DB.PUBLIC.LOYALTY_MEMBERS LIMIT 10
+               T1213.006 Data from Information Repositories: Databases
+  22:50:58  Staging            CONTRACTOR_JSMITH 198.51.100.23 
+             > CREATE OR REPLACE TEMPORARY STAGE SALES_DB.PUBLIC.TMP_STG_7F3A
+               T1074.002 Data Staged: Remote Data Staging
+  22:53:11  Staging            CONTRACTOR_JSMITH 198.51.100.23 
+             > COPY INTO @SALES_DB.PUBLIC.TMP_STG_7F3A/customers/ FROM (SELECT
+                 * FROM SALES_DB.PUBLIC.CUSTOMERS) FILE_FORMAT = (TYPE = CSV
+                 COMPRESSION = GZIP) OVERWRITE = TRUE  (1,284,512 rows)
+               T1074.002 + T1560 (GZIP archive)
+  22:55:24  Staging            CONTRACTOR_JSMITH 198.51.100.23 
+             > COPY INTO @SALES_DB.PUBLIC.TMP_STG_7F3A/orders/ FROM (SELECT *
+                 FROM SALES_DB.PUBLIC.ORDERS) FILE_FORMAT = (TYPE = CSV
+                 COMPRESSION = GZIP) OVERWRITE = TRUE  (6,902,337 rows)
+               T1074.002 + T1560 (GZIP archive)
+  22:57:37  Staging            CONTRACTOR_JSMITH 198.51.100.23 
+             > COPY INTO @SALES_DB.PUBLIC.TMP_STG_7F3A/loyalty_members/ FROM
+                 (SELECT * FROM SALES_DB.PUBLIC.LOYALTY_MEMBERS) FILE_FORMAT =
+                 (TYPE = CSV COMPRESSION = GZIP) OVERWRITE = TRUE  (803,190
+                 rows)
+               T1074.002 + T1560 (GZIP archive)
+  23:00:37  Staging            CONTRACTOR_JSMITH 198.51.100.23 
+             > LIST @SALES_DB.PUBLIC.TMP_STG_7F3A
+               T1074.002 Data Staged: Remote Data Staging
+  23:04:39  Exfiltration       CONTRACTOR_JSMITH 198.51.100.23 
+             > GET @SALES_DB.PUBLIC.TMP_STG_7F3A/customers/
+                 file:///C:/Users/Administrator/out/customers/
+               T1567 Exfiltration Over Web Service
+  23:08:41  Exfiltration       CONTRACTOR_JSMITH 198.51.100.23 
+             > GET @SALES_DB.PUBLIC.TMP_STG_7F3A/orders/
+                 file:///C:/Users/Administrator/out/orders/
+               T1567 Exfiltration Over Web Service
+  23:12:43  Exfiltration       CONTRACTOR_JSMITH 198.51.100.23 
+             > GET @SALES_DB.PUBLIC.TMP_STG_7F3A/loyalty_members/
+                 file:///C:/Users/Administrator/out/loyalty_members/
+               T1567 Exfiltration Over Web Service
+
+  Thursday 18 April 2024
+  10:04:00  Response           DBA_OKAFOR        192.0.2.10    
+             > ALTER USER CONTRACTOR_JSMITH SET DISABLED = TRUE
+               Containment: disable account, kill queries
+  10:05:00  Response           DBA_OKAFOR        192.0.2.10    
+             > ALTER USER CONTRACTOR_JSMITH ABORT ALL QUERIES
+               Containment: disable account, kill queries
+  10:06:00  Response           DBA_OKAFOR        192.0.2.10    
+             > CREATE NETWORK POLICY CORP_ONLY ALLOWED_IP_LIST =
+                 ('192.0.2.0/24')
+               M1035 Limit Access to Resource Over Network
+  10:07:00  Response           DBA_OKAFOR        192.0.2.10    
+             > ALTER ACCOUNT SET NETWORK_POLICY = CORP_ONLY
+               M1035 Limit Access to Resource Over Network
+  10:08:00  Response           DBA_OKAFOR        192.0.2.10    
+             > CREATE AUTHENTICATION POLICY REQUIRE_MFA MFA_ENROLLMENT =
+                 REQUIRED AUTHENTICATION_METHODS = ('SAML', 'PASSWORD',
+                 'KEYPAIR')
+               M1032 Multi-factor Authentication
+  10:09:00  Response           DBA_OKAFOR        192.0.2.10    
+             > ALTER ACCOUNT SET AUTHENTICATION POLICY REQUIRE_MFA
+               M1032 Multi-factor Authentication
+  10:10:00  Response           DBA_OKAFOR        192.0.2.10    
+             > ALTER USER BI_SVC SET TYPE = SERVICE RSA_PUBLIC_KEY =
+                 'MIIBIjANBgkq...' PASSWORD = NULL
+               M1032 key-pair service user (no password)
+
+  Friday 19 April 2024
+  01:33:12  Blocked            CONTRACTOR_JSMITH 198.51.100.23 
+             > login REJECTED 390422 (IP not allowed)
+               network policy
+  01:39:12  Blocked            BI_SVC            203.0.113.61  
+             > login REJECTED 390422 (IP not allowed)
+               network policy
+
+------------------------------------------------------------------------------
+Reconstruction summary
+------------------------------------------------------------------------------
+  Compromised account : CONTRACTOR_JSMITH
+  Attacker IPs        : 198.51.100.23, 203.0.113.61
+  Attacker sessions   : 19250007069268, 19250007071450
+  First activity      : 2024-04-14 03:11 UTC
+  Last malicious act  : 2024-04-15 23:12 UTC
+  Containment         : 2024-04-18 10:04 UTC
+  Exposure window     : 4 days 6 h
+  Data unloaded       : 8,990,039 rows from 3 tables
+                        CUSTOMERS         1,284,512 rows
+                        ORDERS            6,902,337 rows
+                        LOYALTY_MEMBERS     803,190 rows
+  Files retrieved     : 24 compressed CSV files via GET
+
+==============================================================================
+STEP 5/5  Would MFA + a network policy have stopped the same logins?
+==============================================================================
+  Columns: [1] as breached (April 2024); [2] MFA only; [3] network policy only; [4] hardened (MFA + network policy)
+
+  WHO       WHEN         USER               IP              FACTORS            [1]      [2]       [3]       [4]     
+  --------  -----------  -----------------  --------------  -----------------  -------  --------  --------  --------
+  attacker  04-14 03:12  CONTRACTOR_JSMITH  203.0.113.61    PASSWORD           ALLOWED  REJECTED  REJECTED  REJECTED
+  attacker  04-15 22:47  CONTRACTOR_JSMITH  198.51.100.23   PASSWORD           ALLOWED  REJECTED  REJECTED  REJECTED
+  legit     04-01 08:22  ANALYST_LMARTIN    192.0.2.21      PASSWORD+DUO_PUSH  ALLOWED  ALLOWED   ALLOWED   ALLOWED 
+  legit     04-01 08:09  DBA_OKAFOR         192.0.2.10      SAML               ALLOWED  ALLOWED   ALLOWED   ALLOWED 
+  legit     04-01 02:02  ETL_SVC            192.0.2.200     KEYPAIR            ALLOWED  ALLOWED   ALLOWED   ALLOWED 
+  legit     04-09 09:05  ANALYST_RCHEN      2001:db8:4::17  PASSWORD+DUO_PUSH  ALLOWED  ALLOWED   REJECTED  REJECTED
+
+  Why the hardened policy rejects the attacker's two sign-ins:
+    2024-04-14T03:12  CONTRACTOR_JSMITH from 203.0.113.61: REJECTED
+      - network policy CORP_ONLY: 390422 Incoming request with IP 203.0.113.61
+          is not allowed
+      - and even from an allowed IP: authentication policy REQUIRE_MFA: MFA
+          required, but the sign-in presented a password only (the attacker
+          has no second factor)
+    2024-04-15T22:47  CONTRACTOR_JSMITH from 198.51.100.23: REJECTED
+      - network policy CORP_ONLY: 390422 Incoming request with IP
+          198.51.100.23 is not allowed
+      - and even from an allowed IP: authentication policy REQUIRE_MFA: MFA
+          required, but the sign-in presented a password only (the attacker
+          has no second factor)
+
+  Cost of the hardened policy on ALL successful legitimate sign-ins:
+    mfa_only      before response: 42/98 rejected {'BI_SVC': 34, 'CONTRACTOR_JSMITH': 8}   after: 0/67
+    network_only  before response:  2/98 rejected {'ANALYST_RCHEN': 2}   after: 0/67
+    hardened      before response: 44/98 rejected {'BI_SVC': 34, 'CONTRACTOR_JSMITH': 8, 'ANALYST_RCHEN': 2}   after: 0/67
+
+  Model hypothesis: the attacker cannot complete or enrol a second factor.
+
+  Note: the travelling analyst (hotel IP, MFA OK) is also blocked by the network
+  policy. That is the trade-off; it is handled with VPN / ZTNA egress or SSO.
+
+==============================================================================
+End of demo. Detection code: detection/   Logs: lab/data/   SQL: detection/sql/
+==============================================================================

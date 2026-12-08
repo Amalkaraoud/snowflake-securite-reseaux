@@ -1,0 +1,9 @@
+{
+  "name": "network policy only",
+  "network_policy": {"name": "CORP_ONLY", "allowed_ip_list": ["192.0.2.0/24"], "blocked_ip_list": []},
+  "authentication_policy": {
+    "name": "DEFAULT",
+    "mfa_enrollment": "OPTIONAL",
+    "authentication_methods": ["ALL"]
+  }
+}

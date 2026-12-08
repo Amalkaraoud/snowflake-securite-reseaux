@@ -1,0 +1,206 @@
+{
+  "name": "UNC5537: Snowflake customer data theft (2024)",
+  "versions": {
+    "attack": "20",
+    "navigator": "5.3.2",
+    "layer": "4.5"
+  },
+  "domain": "enterprise-attack",
+  "description": "Techniques used by UNC5537 against Snowflake customer accounts (Mandiant, 10 June 2024), as mapped in the project report by Amal Karaoud & Mahdi Ghozzi. Red: visible in the victim's Snowflake audit logs and detected in our lab. Grey: happens outside the account.",
+  "sorting": 0,
+  "layout": {
+    "layout": "side",
+    "showName": true,
+    "showID": true,
+    "aggregateFunction": "max"
+  },
+  "hideDisabled": false,
+  "techniques": [
+    {
+      "techniqueID": "T1588.002",
+      "color": "#c8102e",
+      "score": 2,
+      "comment": "Resource Development: Use of DBeaver Ultimate; custom FROSTBITE utility. Detected in our lab by SF-01 client application (rapeflake, DBeaver_DBeaverUltimate).",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1583.003",
+      "color": "#9fb1be",
+      "score": 1,
+      "comment": "Resource Development: VPS hosts used for exfiltration (Mandiant). Happens outside the victim's Snowflake account.",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1555.003",
+      "color": "#9fb1be",
+      "score": 1,
+      "comment": "Credential Access (upstream): Infostealers harvesting saved passwords on victims' PCs. Happens outside the victim's Snowflake account.",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1110.004",
+      "color": "#c8102e",
+      "score": 2,
+      "comment": "Credential Access: Trying harvested username/password pairs against Snowflake accounts. Detected in our lab by SF-02 escalates when failed logins precede the success.",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1078.004",
+      "color": "#c8102e",
+      "score": 2,
+      "comment": "Initial Access / Persistence: Password-only sign-ins with stolen credentials. Detected in our lab by SF-02 no-MFA login from unusual IP, SF-03 password-only accounts.",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1090",
+      "color": "#c8102e",
+      "score": 2,
+      "comment": "Command and Control: Mullvad / PIA VPN exits hide the operators' origin. Detected in our lab by SF-02 source IP outside the 7-day baseline.",
+      "enabled": true,
+      "showSubtechniques": false
+    },
+    {
+      "techniqueID": "T1033",
+      "color": "#c8102e",
+      "score": 2,
+      "comment": "Discovery: FROSTBITE: CURRENT_USER(), CURRENT_ROLE(), CURRENT_IP_ADDRESS(). Detected in our lab by SF-01 (FROSTBITE session) and the timeline's recon phase.",
+      "enabled": true,
+      "showSubtechniques": false
+    },
+    {
+      "techniqueID": "T1087.004",
+      "color": "#c8102e",
+      "score": 2,
+      "comment": "Discovery: Listing users (SHOW USERS). Detected in our lab by Timeline recon phase (SHOW USERS in the flagged session).",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1069.003",
+      "color": "#c8102e",
+      "score": 2,
+      "comment": "Discovery: SHOW GRANTS, role enumeration. Detected in our lab by Timeline recon phase (SHOW GRANTS in the flagged session).",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1619",
+      "color": "#c8102e",
+      "score": 2,
+      "comment": "Discovery: SHOW DATABASES / SCHEMAS / TABLES. Detected in our lab by Timeline recon phase (SHOW TABLES in the flagged session).",
+      "enabled": true,
+      "showSubtechniques": false
+    },
+    {
+      "techniqueID": "T1213.006",
+      "color": "#c8102e",
+      "score": 2,
+      "comment": "Collection: SELECT  \u2026 LIMIT 10, then full-table reads. Detected in our lab by Timeline collection phase (sample reads in the flagged session).",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1074.002",
+      "color": "#c8102e",
+      "score": 2,
+      "comment": "Collection: CREATE TEMPORARY STAGE + COPY INTO @stage. Detected in our lab by SF-04 CREATE TEMPORARY STAGE + COPY INTO.",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1560",
+      "color": "#c8102e",
+      "score": 2,
+      "comment": "Collection: COMPRESSION = GZIP on unload. Detected in our lab by SF-04 compressed unload.",
+      "enabled": true,
+      "showSubtechniques": false
+    },
+    {
+      "techniqueID": "T1567",
+      "color": "#c8102e",
+      "score": 2,
+      "comment": "Exfiltration: GET @stage downloads over Snowflake's HTTPS API. Detected in our lab by SF-04 GET from the stage.",
+      "enabled": true,
+      "showSubtechniques": false
+    },
+    {
+      "techniqueID": "T1657",
+      "color": "#9fb1be",
+      "score": 1,
+      "comment": "Impact: Extortion demands and sale of data on forums. Happens outside the victim's Snowflake account.",
+      "enabled": true,
+      "showSubtechniques": false
+    },
+    {
+      "techniqueID": "T1069",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1074",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1078",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1087",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1110",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1213",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1555",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1583",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1588",
+      "enabled": true,
+      "showSubtechniques": true
+    }
+  ],
+  "gradient": {
+    "colors": [
+      "#ffffff",
+      "#c8102e"
+    ],
+    "minValue": 0,
+    "maxValue": 2
+  },
+  "legendItems": [
+    {
+      "label": "Seen in Snowflake logs, detected in our lab",
+      "color": "#c8102e"
+    },
+    {
+      "label": "Outside the victim's account (no log trace)",
+      "color": "#9fb1be"
+    }
+  ],
+  "showTacticRowBackground": true,
+  "tacticRowBackground": "#0b1f2e",
+  "selectTechniquesAcrossTactics": true
+}

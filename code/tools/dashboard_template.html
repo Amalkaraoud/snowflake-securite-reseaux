@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Snowflake 2024 (UNC5537): forensic dashboard</title>
+<meta name="description" content="Interactive reconstruction of a UNC5537-style Snowflake intrusion from synthetic LOGIN_HISTORY, SESSIONS and QUERY_HISTORY logs.">
+<style>
+  :root {
+    color-scheme: dark;
+    --page: #0b141b;
+    --surface-1: #111e28;
+    --surface-2: #172836;
+    --surface-3: #1f3445;
+    --text-primary: #eef3f6;
+    --text-secondary: #9fb1be;
+    --text-muted: #6f8494;
+    --grid: #233746;
+    --axis: #3a5263;
+    --series-1: #338ced;        /* normal sign-in (categorical slot 1, dark step) */
+    --critical: #dc3c3d;        /* status: critical */
+    --warning: #fbb315;         /* status: warning */
+    --good: #0aac23;            /* status: good */
+    --serious: #f18a59;
+    --teal: #3fa7c9;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text-primary); font: 15px/1.5 var(--sans); }
+  a { color: var(--teal); }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 28px 24px 60px; }
+  header h1 { font-size: 30px; line-height: 1.15; margin: 0 0 6px; letter-spacing: -0.01em; }
+  header p { margin: 0; color: var(--text-secondary); max-width: 860px; }
+  .links { margin-top: 10px; display: flex; gap: 18px; flex-wrap: wrap; font-size: 14px; }
+  .eyebrow { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--teal); font-weight: 700; margin-bottom: 8px; }
+
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin: 26px 0 18px; }
+  .kpi { background: var(--surface-1); border-radius: 12px; padding: 16px 18px; border: 1px solid rgba(255,255,255,.06); transition: background .4s; }
+  .kpi .v { font-size: 32px; font-weight: 750; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .kpi .l { color: var(--text-secondary); font-size: 13.5px; margin-top: 4px; }
+  .kpi.bad .v { color: #ff8a8a; }
+  .kpi.ok { background: rgba(10,172,35,.10); }
+  .kpi.ok .v { color: #6fe08a; }
+
+  .whatif { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; background: var(--surface-2); border-radius: 12px; padding: 14px 18px; margin-bottom: 18px; border: 1px solid rgba(255,255,255,.06); }
+  .whatif .title { font-weight: 700; }
+  .switch { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; font-size: 14.5px; }
+  .switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .track { width: 44px; height: 24px; border-radius: 12px; background: var(--axis); position: relative; transition: background .25s; flex: none; }
+  .track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .25s; }
+  .switch input:checked + .track { background: var(--good); }
+  .switch input:checked + .track::after { transform: translateX(20px); }
+  .switch input:focus-visible + .track { outline: 2px solid var(--teal); outline-offset: 2px; }
+  .verdict { margin-left: auto; font-weight: 650; padding: 6px 12px; border-radius: 8px; font-size: 14px; }
+  .verdict.bad { background: rgba(220,60,61,.16); color: #ff9a9a; }
+  .verdict.ok { background: rgba(10,172,35,.16); color: #7fe596; }
+
+  .card { background: var(--surface-1); border-radius: 12px; padding: 18px 18px 14px; border: 1px solid rgba(255,255,255,.06); margin-bottom: 18px; }
+  .card h2 { font-size: 18px; margin: 0 0 2px; }
+  .card .sub { color: var(--text-secondary); font-size: 13.5px; margin: 0 0 12px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; color: var(--text-secondary); margin-bottom: 6px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend svg { overflow: visible; }
+
+  #chart { width: 100%; height: auto; display: block; }
+  #chart text { fill: var(--text-muted); font: 12px var(--sans); }
+  #chart .ann { fill: var(--text-primary); font-weight: 650; font-size: 12.5px; }
+  .hit { fill: transparent; cursor: pointer; }
+  .mk { transition: opacity .35s; }
+  .sel-ring { fill: none; stroke: #fff; stroke-width: 2; }
+  @keyframes pulse { 0% { r: 7; opacity: .9 } 100% { r: 20; opacity: 0 } }
+  .pulse { fill: none; stroke: var(--good); stroke-width: 2; animation: pulse 1.6s ease-out infinite; }
+  .pulse.bad { stroke: var(--critical); }
+
+  #tip { position: fixed; pointer-events: none; background: #04090d; border: 1px solid var(--axis); border-radius: 8px; padding: 8px 10px; font-size: 13px; max-width: 340px; opacity: 0; transition: opacity .12s; z-index: 10; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+  #tip b { display: block; margin-bottom: 2px; }
+  #tip .m { font-family: var(--mono); font-size: 12px; color: var(--text-secondary); }
+
+  .join { display: grid; grid-template-columns: 1fr 28px 1fr 28px 1.6fr; align-items: stretch; gap: 0; }
+  .view { background: var(--surface-2); border-radius: 10px; padding: 12px 14px; min-width: 0; position: relative; }
+  .view h3 { margin: 0 0 8px; font: 700 13px var(--mono); color: var(--teal); letter-spacing: .02em; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; font-size: 13px; }
+  .kv dt { color: var(--text-muted); }
+  .kv dd { margin: 0; font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
+  .arrow { display: flex; align-items: center; justify-content: center; color: var(--text-muted); font-size: 20px; }
+  .key { font: 11px var(--mono); color: var(--text-muted); margin-top: 8px; }
+  .qlist { max-height: 330px; overflow: auto; margin: 0; padding: 0; list-style: none; }
+  .qlist li { padding: 6px 0; border-top: 1px solid var(--grid); font-size: 12.5px; }
+  .qlist li:first-child { border-top: 0; }
+  .qlist .q { font-family: var(--mono); overflow-wrap: anywhere; }
+  .qlist .meta { color: var(--text-muted); font-size: 12px; }
+  .ghost { opacity: .35; text-decoration: line-through; }
+  .stopnote { background: rgba(10,172,35,.14); color: #8ff0a4; border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; font-size: 13.5px; }
+  .tradenote { background: rgba(251,179,21,.14); color: #ffd36b; border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; font-size: 13.5px; }
+
+  .chip { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; margin-right: 6px; white-space: nowrap; color: #0b0b0b; }
+  .ph-Credential-testing { background: var(--warning); }
+  .ph-Initial-access, .ph-Exfiltration { background: var(--critical); color: #fff; }
+  .ph-Discovery, .ph-Collection { background: var(--series-1); color: #fff; }
+  .ph-Staging { background: var(--serious); }
+  .ph-Response, .ph-Blocked { background: var(--good); color: #fff; }
+
+  .sev { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 750; padding: 2px 8px; border-radius: 6px; }
+  .sev-CRITICAL { background: rgba(220,60,61,.2); color: #ff8d8d; }
+  .sev-HIGH { background: rgba(241,138,89,.2); color: #ffb48f; }
+  .sev-MEDIUM { background: rgba(251,179,21,.18); color: #ffd36b; }
+  .sev-LOW { background: rgba(51,140,237,.2); color: #8fc3ff; }
+  .sev-INFO { background: rgba(159,177,190,.15); color: var(--text-secondary); }
+
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .flist { list-style: none; margin: 0; padding: 0; }
+  .flist li { padding: 10px 10px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; }
+  .flist li:hover, .flist li:focus-visible { background: var(--surface-2); border-color: var(--grid); outline: none; }
+  .flist .ft { font-weight: 650; font-size: 14px; }
+  .flist .fd { color: var(--text-secondary); font-size: 12.5px; margin-top: 2px; }
+  .tl { list-style: none; margin: 0; padding: 0; max-height: 1180px; overflow: auto; }
+  .tl li { display: grid; grid-template-columns: 112px 1fr; gap: 10px; padding: 7px 0; border-top: 1px solid var(--grid); font-size: 13px; transition: opacity .35s; }
+  .tl .when { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .tl .txt { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; color: var(--text-primary); margin-top: 3px; }
+  .tl .tech { color: var(--text-muted); font-size: 12px; }
+  .tl .day { grid-column: 1 / -1; font-weight: 700; color: var(--text-primary); border: 0; padding-top: 12px; }
+
+  details { margin-top: 10px; }
+  summary { cursor: pointer; color: var(--teal); font-size: 14px; }
+  table { border-collapse: collapse; width: 100%; font-size: 12.5px; margin-top: 10px; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--grid); }
+  th { color: var(--text-secondary); font-weight: 650; position: sticky; top: 0; background: var(--surface-1); }
+  td.m { font-family: var(--mono); }
+  .tablewrap { max-height: 360px; overflow: auto; }
+  footer { color: var(--text-muted); font-size: 13px; margin-top: 26px; }
+
+  @media (max-width: 900px) {
+    .kpis { grid-template-columns: repeat(2, 1fr); }
+    .cols { grid-template-columns: 1fr; }
+    .join { grid-template-columns: 1fr; }
+    .arrow { transform: rotate(90deg); height: 26px; }
+    .verdict { margin-left: 0; }
+  }
+  .cardhead { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+  .btn { background: var(--critical); color: #fff; border: 0; border-radius: 8px; padding: 9px 16px; font: 650 14px var(--sans); cursor: pointer; white-space: nowrap; }
+  .btn:hover { filter: brightness(1.12); }
+  .btn:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+  .btn.stop { background: var(--surface-3); }
+  .ticker { display: none; grid-template-columns: 170px 1fr auto; gap: 14px; align-items: center; background: #04090d; border: 1px solid var(--axis); border-radius: 10px; padding: 10px 14px 8px; margin: 0 0 10px; }
+  .ticker.on { display: grid; }
+  .ticker .clock { font: 600 13px var(--mono); color: var(--text-secondary); }
+  .ticker .what { font: 13px/1.45 var(--mono); overflow-wrap: anywhere; min-height: 38px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+  .ticker .count { text-align: right; font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+  .ticker .count b { display: block; font-size: 22px; line-height: 1.1; color: #ff8a8a; font-variant-numeric: tabular-nums; }
+  .ticker .count b.zero { color: #6fe08a; }
+  .ticker .prog { grid-column: 1 / -1; height: 3px; background: var(--grid); border-radius: 2px; overflow: hidden; }
+  .ticker .prog i { display: block; height: 100%; width: 0; background: var(--teal); transition: width .3s; }
+  #chart.replaying .mk { opacity: .14; }
+  #chart.replaying .mk.lit { opacity: 1; }
+  #chart.replaying .pulse, #chart.replaying .ann, #chart.replaying .sel-ring { display: none; }
+  .nowline { stroke: #ffffff; stroke-width: 1.2; opacity: .5; }
+  .nowring { fill: none; stroke: #ffffff; stroke-width: 2; }
+  .tl { position: relative; }
+  .tl.replaying li[data-k] { opacity: .25; }
+  .tl.replaying li.seen { opacity: 1; }
+  .tl li.now { background: rgba(63,167,201,.13); }
+  @media (max-width: 900px) { .ticker { grid-template-columns: 1fr; } .ticker .count { text-align: left; } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Investigation and trace analysis · DS project</div>
+    <h1>Snowflake 2024 (UNC5537): the attack, rebuilt from the logs</h1>
+    <p>Every point below is a sign-in to the fictional account <b>EXAMPLECO</b> in April 2024 (synthetic logs, documentation-range IPs). Click a point to follow the forensic join <code>LOGIN_HISTORY → SESSIONS → QUERY_HISTORY</code>, then flip the switches to see what MFA and a network policy would have changed. <i>Model hypothesis: the attacker cannot complete or enrol a second factor.</i></p>
+    <div class="links">
+      <span style="color:var(--text-muted)">Amal Karaoud &amp; Mahdi Ghozzi</span>
+    </div>
+  </header>
+
+  <section class="kpis" aria-live="polite">
+    <div class="kpi bad" id="k-exp"><div class="v">-</div><div class="l">exposure window, first attempt to containment</div></div>
+    <div class="kpi bad" id="k-rows"><div class="v">-</div><div class="l">rows unloaded with COPY INTO @stage</div></div>
+    <div class="kpi bad" id="k-files"><div class="v">-</div><div class="l">compressed files pulled out with GET</div></div>
+    <div class="kpi" id="k-find"><div class="v">-</div><div class="l">detections over the recorded logs</div></div>
+  </section>
+
+  <section class="whatif" aria-label="What-if policy controls">
+    <span class="title">What if…</span>
+    <label class="switch"><input type="checkbox" id="sw-mfa"><span class="track"></span>Enforce MFA</label>
+    <label class="switch"><input type="checkbox" id="sw-net"><span class="track"></span>Network policy (allow 192.0.2.0/24)</label>
+    <span class="verdict" id="verdict" role="status"></span>
+  </section>
+
+  <section class="card">
+    <div class="cardhead">
+      <div>
+        <h2>Every sign-in, by day and time of day</h2>
+        <p class="sub">Normal activity forms regular bands during business hours. Hover for details, click to investigate. Shaded columns are weekends.</p>
+      </div>
+      <button class="btn" id="btn-replay" type="button">▶ Replay the attack</button>
+    </div>
+    <div class="ticker" id="ticker" aria-live="polite">
+      <div class="clock" id="tk-clock"></div>
+      <div class="what" id="tk-what"></div>
+      <div class="count"><b id="tk-rows">0</b>rows out · <span id="tk-files">0</span> files</div>
+      <div class="prog"><i id="tk-prog"></i></div>
+    </div>
+    <div class="legend" id="legend"></div>
+    <svg id="chart" viewBox="0 0 1000 400" role="img" aria-label="Scatter plot of all sign-ins by day and hour; two flagged attacker logins stand out at night"></svg>
+    <details>
+      <summary>Table view of the sign-ins</summary>
+      <label style="font-size:13px;color:var(--text-secondary);display:block;margin-top:8px"><input type="checkbox" id="only-odd" checked> only unusual sign-ins (failed, flagged, rejected)</label>
+      <div class="tablewrap"><table id="tbl"></table></div>
+    </details>
+  </section>
+
+  <section class="card">
+    <h2>Investigate: the forensic join</h2>
+    <p class="sub" id="drill-sub">The query log has no IP address and the login log has no SQL: the session links them.</p>
+    <div class="join" id="join"></div>
+  </section>
+
+  <div class="cols">
+    <section class="card">
+      <h2>Detections</h2>
+      <p class="sub">Rules SF-01 to SF-05 from <code>detection/rules.py</code>. Click one to open its evidence.</p>
+      <ul class="flist" id="findings"></ul>
+    </section>
+    <section class="card">
+      <h2>Reconstructed timeline</h2>
+      <p class="sub">Built by <code>detection/timeline.py</code> from the high-severity pivots. Events struck through would not happen under the selected policy.</p>
+      <ul class="tl" id="timeline"></ul>
+    </section>
+  </div>
+
+  <footer>
+    Synthetic data generated by <code>lab/generate_logs.py</code>; all names are fictional and all IP addresses are reserved documentation ranges (RFC 5737 / 3849).
+    Attack pattern as documented by Mandiant (10 June 2024), Snowflake (May–June 2024) and CISA (3 June 2024). This page is static: it sends no requests.
+  </footer>
+</div>
+<div id="tip" role="tooltip"></div>
+
+<script>
+const D = /*__DATA__*/null;
+const $ = (id) => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+const state = { mfa: false, net: false, sel: null };
+
+const fmtTime = (iso) => { const d = new Date(iso); return d.toLocaleString("en-GB", { weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }); };
+const fmtN = (n) => n.toLocaleString("en-US");
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const policyKey = () => Object.keys(D.policies).find((k) => D.policies[k].mfa === state.mfa && D.policies[k].net === state.net);
+const factors = (l) => l.f1.replace("SAML2_ASSERTION", "SAML").replace("RSA_KEYPAIR", "KEYPAIR") + (l.f2 ? " + " + l.f2 : " (no MFA)");
+
+function status(l) {
+  if (!l.ok) return l.err === 390422 ? "blocked" : "failed";
+  const [allowed] = l.pol[policyKey()];
+  if (!allowed) return l.attacker ? "stopped" : "tradeoff";
+  return l.flag ? "flagged" : "normal";
+}
+const LABEL = { normal: "Normal sign-in", flagged: "Flagged: password-only, new IP", failed: "Failed (wrong password)",
+  blocked: "Rejected by network policy (recorded)", stopped: "Attacker sign-in rejected by the what-if policy", tradeoff: "Legitimate sign-in rejected too: needs MFA enrolment, key-pair or VPN first" };
+
+// ------------------------------------------------------------------ marks
+function mark(kind, x, y, big) {
+  const g = document.createElementNS(NS, "g");
+  g.setAttribute("class", "mk");
+  const add = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); g.appendChild(e); return e; };
+  if (kind === "normal") add("circle", { cx: x, cy: y, r: 3.6, fill: "var(--series-1)", opacity: 0.75 });
+  if (kind === "flagged") add("circle", { cx: x, cy: y, r: 7.5, fill: "var(--critical)", stroke: "var(--surface-1)", "stroke-width": 2 });
+  if (kind === "failed") add("path", { d: `M${x-5},${y-5}L${x+5},${y+5}M${x+5},${y-5}L${x-5},${y+5}`, stroke: "var(--warning)", "stroke-width": 2.4, "stroke-linecap": "round" });
+  if (kind === "blocked") add("rect", { x: x - 5.5, y: y - 5.5, width: 11, height: 11, rx: 2, fill: "none", stroke: "var(--good)", "stroke-width": 2.2 });
+  if (kind === "stopped") { add("rect", { x: x - 7.5, y: y - 7.5, width: 15, height: 15, rx: 3, fill: "var(--surface-1)", stroke: "var(--good)", "stroke-width": 2.6 });
+                            add("path", { d: `M${x-3.5},${y-3.5}L${x+3.5},${y+3.5}M${x+3.5},${y-3.5}L${x-3.5},${y+3.5}`, stroke: "var(--good)", "stroke-width": 2 }); }
+  if (kind === "tradeoff") add("circle", { cx: x, cy: y, r: 4, fill: "none", stroke: "var(--warning)", "stroke-width": 1.6, opacity: 0.8 });
+  return g;
+}
+function legend() {
+  const kinds = ["normal", "flagged", "failed", "blocked", "stopped", "tradeoff"];
+  $("legend").innerHTML = "";
+  for (const k of kinds) {
+    if ((k === "stopped" || k === "tradeoff") && !(state.mfa || state.net)) continue;
+    const s = document.createElement("span");
+    const svg = document.createElementNS(NS, "svg"); svg.setAttribute("width", 18); svg.setAttribute("height", 18); svg.setAttribute("viewBox", "0 0 18 18");
+    svg.appendChild(mark(k, 9, 9)); s.appendChild(svg); s.append(LABEL[k]); $("legend").appendChild(s);
+  }
+}
+
+// ------------------------------------------------------------------ chart
+const W = 1000, H = 400, M = { l: 52, r: 16, t: 14, b: 34 };
+const t0 = Date.UTC(2024, 3, 1), t1 = Date.UTC(2024, 4, 1);
+const X = (iso) => M.l + (new Date(iso) - t0) / (t1 - t0) * (W - M.l - M.r);
+const hourOf = (iso) => { const d = new Date(iso); return d.getUTCHours() + d.getUTCMinutes() / 60; };
+const Y = (h) => H - M.b - h / 24 * (H - M.t - M.b);
+
+function drawChart() {
+  const svg = $("chart"); svg.innerHTML = "";
+  const el = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text) e.textContent = text; svg.appendChild(e); return e; };
+  for (let d = 0; d < 30; d++) {
+    const day = new Date(t0 + d * 864e5);
+    if (day.getUTCDay() === 0 || day.getUTCDay() === 6)
+      el("rect", { x: X(day.toISOString()), y: M.t, width: (W - M.l - M.r) / 30, height: H - M.t - M.b, fill: "#ffffff", opacity: 0.035 });
+  }
+  el("rect", { x: M.l, y: Y(20), width: W - M.l - M.r, height: Y(6) - Y(20), fill: "#ffffff", opacity: 0.025 });
+  el("text", { x: M.l + 6, y: Y(20) + 15 }, "business hours 06–20 UTC");
+  for (const h of [0, 6, 12, 18, 24]) {
+    el("line", { x1: M.l, x2: W - M.r, y1: Y(h), y2: Y(h), stroke: h === 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1 });
+    el("text", { x: M.l - 8, y: Y(h) + 4, "text-anchor": "end" }, String(h).padStart(2, "0") + ":00");
+  }
+  for (const d of [1, 8, 15, 22, 29]) el("text", { x: X(new Date(Date.UTC(2024, 3, d)).toISOString()), y: H - 12, "text-anchor": "middle" }, `${d} Apr`);
+  if (D.summary.contained) {
+    const cx = X(D.summary.contained);
+    el("line", { x1: cx, x2: cx, y1: M.t, y2: H - M.b, stroke: "var(--good)", "stroke-dasharray": "4 3", "stroke-width": 1.5 });
+    el("text", { x: cx + 6, y: M.t + 14, fill: "var(--good)", style: "fill:var(--good)" }, "containment 18 Apr 10:04");
+  }
+  const order = { normal: 0, tradeoff: 1, blocked: 2, failed: 3, flagged: 4, stopped: 4 };
+  const logins = [...D.logins].sort((a, b) => order[status(a)] - order[status(b)]);
+  for (const l of logins) {
+    const x = X(l.t), y = Y(hourOf(l.t)), k = status(l);
+    if (k === "stopped" || (k === "flagged")) {
+      const p = el("circle", { cx: x, cy: y, r: 7, class: "pulse" + (k === "flagged" ? " bad" : "") });
+    }
+    const mg = mark(k, x, y); mg.setAttribute("data-id", l.id); svg.appendChild(mg);
+    const hit = el("circle", { cx: x, cy: y, r: 11, class: "hit", tabindex: 0, role: "button", "aria-label": `${l.user} ${fmtTime(l.t)} ${LABEL[k]}` });
+    hit.addEventListener("mousemove", (e) => tip(e, l));
+    hit.addEventListener("mouseleave", () => ($("tip").style.opacity = 0));
+    hit.addEventListener("click", () => select(l.id));
+    hit.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(l.id); } });
+    if (state.sel === l.id) el("circle", { cx: x, cy: y, r: 12, class: "sel-ring" });
+  }
+  // direct labels on the attacker's two successful sign-ins
+  const att = D.logins.filter((l) => l.ok && l.attacker);
+  att.forEach((l, i) => {
+    const x = X(l.t), y = Y(hourOf(l.t));
+    const txt = i === 0 ? "Sun 03:12 · 'rapeflake' after 2 failed logins" : "Mon 22:47 · DBeaver · 8.99 M rows out";
+    const stopped = status(l) === "stopped";
+    el("text", { x: x - 14, y: y + (i === 0 ? -14 : 4), "text-anchor": "end", class: "ann" }, stopped ? txt.split(" · ")[0] + " · rejected at sign-in" : txt);
+  });
+}
+function tip(e, l) {
+  const k = status(l), t = $("tip");
+  const pol = l.ok ? l.pol[policyKey()][1] : (l.msg || "");
+  t.innerHTML = `<b>${esc(l.user)}</b><div>${esc(fmtTime(l.t))} UTC · ${esc(LABEL[k])}</div>
+    <div class="m">${esc(l.ip)} · ${esc(factors(l))}</div>
+    <div class="m">${esc(l.app || l.client)}${l.os ? " · " + esc(l.os) : ""}</div>
+    ${pol ? `<div class="m" style="margin-top:4px">${esc(pol)}</div>` : ""}`;
+  t.style.opacity = 1;
+  const x = Math.min(e.clientX + 14, innerWidth - 350), y = e.clientY + 14;
+  t.style.left = x + "px"; t.style.top = y + "px";
+}
+
+// ------------------------------------------------------------------ drill-down
+function select(id) { interrupt("Replay stopped to show the selected sign-in."); state.sel = id; drawChart(); drawJoin(); drawTable(); }
+function drawJoin() {
+  const l = D.logins.find((x) => x.id === state.sel);
+  const k = status(l);
+  const qs = l.sid ? (D.queries[String(l.sid)] || []) : [];
+  const unl = qs.reduce((s, q) => s + q.unl, 0);
+  const stopped = k === "stopped" || k === "tradeoff";
+  $("drill-sub").innerHTML = `Selected: <b>${esc(l.user)}</b> at ${esc(fmtTime(l.t))} UTC from <code>${esc(l.ip)}</code>.`;
+  const login = `<div class="view"><h3>LOGIN_HISTORY</h3><dl class="kv">
+      <dt>EVENT_ID</dt><dd>${l.id}</dd><dt>USER_NAME</dt><dd>${esc(l.user)}</dd><dt>CLIENT_IP</dt><dd>${esc(l.ip)}</dd>
+      <dt>FACTOR 1</dt><dd>${esc(l.f1)}</dd><dt>FACTOR 2</dt><dd style="color:${l.f2 ? "inherit" : "#ff9a9a"}">${esc(l.f2 || "none (no MFA)")}</dd>
+      <dt>IS_SUCCESS</dt><dd>${l.ok ? "YES" : "NO"}${l.err ? " · " + l.err : ""}</dd></dl>
+      ${l.ok ? `<div class="key">EVENT_ID = SESSIONS.LOGIN_EVENT_ID</div>` : ""}</div>`;
+  const session = l.sid ? `<div class="view"><h3>SESSIONS</h3><dl class="kv">
+      <dt>SESSION_ID</dt><dd>${l.sid}</dd><dt>APPLICATION</dt><dd style="color:${/rapeflake|dbeaver/i.test(l.app) ? "#ff9a9a" : "inherit"}">${esc(l.app)}</dd>
+      <dt>OS</dt><dd>${esc(l.os)}</dd><dt>CLIENT</dt><dd>${esc(l.client)}</dd></dl>
+      <div class="key">SESSION_ID = QUERY_HISTORY.SESSION_ID</div></div>`
+    : `<div class="view"><h3>SESSIONS</h3><p style="color:var(--text-muted);font-size:13px;margin:0">No session: the sign-in failed, so nothing else was recorded.</p></div>`;
+  let note = "";
+  if (k === "stopped") note = `<div class="stopnote"><b>Rejected under “${esc(D.policies[policyKey()].name)}”.</b> ${esc(l.pol[policyKey()][1])}. This session and its ${qs.length} queries${unl ? ` (${fmtN(unl)} rows unloaded)` : ""} would never have existed.</div>`;
+  if (k === "tradeoff") note = `<div class="tradenote"><b>Trade-off:</b> this legitimate sign-in is also rejected (${esc(l.pol[policyKey()][1])}). Travellers need VPN or SSO egress.</div>`;
+  const items = qs.map((q) => `<li class="${stopped ? "ghost" : ""}"><div class="meta">${esc(q.t.slice(11, 19))} · ${esc(q.type)}${q.unl ? ` · <b style="color:#ff9a9a">${fmtN(q.unl)} rows unloaded</b>` : ""}${q.status !== "SUCCESS" ? " · " + esc(q.status) : ""}</div>
+      ${q.phase && q.phase !== "Activity" ? `<span class="chip ph-${q.phase.replace(/ /g, "-")}">${esc(q.phase)}</span>` : ""}<span class="q">${esc(q.text)}</span></li>`).join("");
+  const query = `<div class="view"><h3>QUERY_HISTORY · ${qs.length} statements</h3>${note}<ul class="qlist">${items || `<li style="color:var(--text-muted)">no statements</li>`}</ul></div>`;
+  $("join").innerHTML = login + `<div class="arrow" aria-hidden="true">→</div>` + session + `<div class="arrow" aria-hidden="true">→</div>` + query;
+}
+
+// ------------------------------------------------------------------ KPIs, verdict
+function animateNumber(node, to, fmt) {
+  const from = Number(node.dataset.v || 0); node.dataset.v = to;
+  const start = performance.now(), dur = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 650;
+  const token = node._anim = {};   // a newer animation or a direct write (setKpi) cancels this one
+  const step = (now) => { if (node._anim !== token) return;
+    const p = dur ? Math.min(1, (now - start) / dur) : 1; const e = 1 - Math.pow(1 - p, 3);
+    node.textContent = fmt(Math.round(from + (to - from) * e)); if (p < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+function drawKpis() {
+  const allowed = D.logins.filter((l) => l.ok && l.attacker && l.pol[policyKey()][0]);
+  let rows = 0, files = 0;
+  for (const l of allowed) for (const q of D.queries[String(l.sid)] || []) { rows += q.unl; if (q.type === "GET_FILES") files += q.rows; }
+  const exp = $("k-exp"), r = $("k-rows"), f = $("k-files");
+  if (allowed.length) {
+    const ms = new Date(D.summary.contained) - new Date(D.summary.first);
+    exp.querySelector(".v").textContent = `${Math.floor(ms / 864e5)} d ${Math.floor(ms % 864e5 / 36e5)} h`;
+  } else exp.querySelector(".v").textContent = "0 h";
+  animateNumber(r.querySelector(".v"), rows, fmtN);
+  animateNumber(f.querySelector(".v"), files, fmtN);
+  for (const n of [exp, r, f]) n.className = "kpi " + (allowed.length ? "bad" : "ok");
+  const crit = D.findings.filter((x) => x.severity === "CRITICAL").length;
+  $("k-find").querySelector(".v").textContent = `${D.findings.length}`;
+  $("k-find").querySelector(".l").textContent = `detections over the recorded logs (${crit} critical)`;
+  const n = D.logins.filter((l) => l.ok && l.attacker).length;
+  const v = $("verdict");
+  if (allowed.length) { v.className = "verdict bad"; v.textContent = `As configured: the attacker's ${n} password-only sign-ins succeed`; }
+  else {
+    const cost = D.logins.filter((l) => status(l) === "tradeoff").length;
+    v.className = "verdict ok";
+    v.textContent = `Attacker rejected · 0 rows out` + (cost ? ` · cost: ${cost} legitimate sign-ins to fix` : "");
+  }
+}
+
+// ------------------------------------------------------------------ findings + timeline + table
+function drawFindings() {
+  const icon = { CRITICAL: "▲", HIGH: "▲", MEDIUM: "●", LOW: "●", INFO: "ⓘ" };
+  $("findings").innerHTML = D.findings.map((f, i) => `<li tabindex="0" data-i="${i}">
+     <span class="sev sev-${f.severity}">${icon[f.severity]} ${f.severity}</span> <span style="color:var(--text-muted);font-size:12px">${f.rule}</span>
+     <div class="ft">${esc(f.title)}${f.user ? " · " + esc(f.user) : ""}</div>
+     <div class="fd">${esc(f.details[0])}</div></li>`).join("");
+  $("findings").querySelectorAll("li").forEach((li) => {
+    const go = () => {
+      const f = D.findings[li.dataset.i];
+      let l = f.session_id ? D.logins.find((x) => x.sid === f.session_id) : null;
+      if (!l && f.ip) l = D.logins.find((x) => x.ip === f.ip && Math.abs(new Date(x.t) - new Date(f.time)) < 1500);
+      if (!l && f.user) l = D.logins.find((x) => x.user === f.user && x.ok && x.f1 === "PASSWORD" && !x.f2);
+      if (l) { select(l.id); $("join").scrollIntoView({ behavior: "smooth", block: "center" }); }
+    };
+    li.addEventListener("click", go);
+    li.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+  });
+}
+const ATTACK = ["Initial access", "Discovery", "Collection", "Staging", "Exfiltration"];
+// the attacker sign-in an event belongs to (null for failed logins, response and blocked events)
+function ownerLogin(e) {
+  if (!ATTACK.includes(e.phase)) return null;
+  const att = D.logins.filter((l) => l.ok && l.attacker).sort((a, b) => a.t.localeCompare(b.t));
+  return att.filter((l) => l.ip === e.ip && l.t.slice(0, 19) <= e.t.slice(0, 19)).pop() || null;
+}
+function drawTimeline() {
+  let day = "", html = "";
+  D.timeline.forEach((e, k) => {
+    const d = fmtTime(e.t).split(",")[0];
+    if (d !== day) { day = d; html += `<li class="day">${esc(new Date(e.t).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }))}</li>`; }
+    const o = ownerLogin(e);
+    const gone = o && !o.pol[policyKey()][0];
+    html += `<li data-k="${k}" class="${gone ? "ghost" : ""}"><div class="when">${esc(e.t.slice(11, 19))} UTC</div><div>
+      <span class="chip ph-${e.phase.replace(/ /g, "-")}">${esc(e.phase)}</span><span style="color:var(--text-secondary)">${esc(e.user)} · ${esc(e.ip)}</span>
+      <div class="txt">${esc(e.text)}</div>${e.tech ? `<div class="tech">${esc(e.tech)}</div>` : ""}</div></li>`;
+  });
+  $("timeline").innerHTML = html;
+}
+
+// ------------------------------------------------------------------ replay
+// Steps through the reconstructed timeline in order. Under a what-if policy the
+// attacker's sign-in is rejected, and everything that session did is skipped.
+const replay = { timer: null };
+const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+function svgAdd(tag, attrs) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); $("chart").appendChild(e); return e; }
+function stopReplay() {
+  clearTimeout(replay.timer); replay.timer = null;
+  $("chart").classList.remove("replaying"); $("timeline").classList.remove("replaying");
+  $("chart").querySelectorAll(".nowline, .nowring").forEach((n) => n.remove());
+  $("btn-replay").textContent = "▶ Replay the attack"; $("btn-replay").classList.remove("stop");
+}
+function interrupt(msg) { if (!replay.timer) return; stopReplay(); render(); $("tk-what").innerHTML = msg; }
+function setKpi(id, value) { const v = $(id).querySelector(".v"); v._anim = null; v.textContent = fmtN(value); v.dataset.v = value; $(id).className = "kpi" + (value ? " bad" : ""); }
+function tick(t, html, rows, files, p) {
+  $("tk-clock").textContent = fmtTime(t) + " UTC";
+  $("tk-what").innerHTML = html;
+  $("tk-rows").textContent = fmtN(rows); $("tk-rows").className = rows ? "" : "zero";
+  $("tk-files").textContent = files;
+  $("tk-prog").style.width = (p * 100).toFixed(1) + "%";
+}
+function startReplay() {
+  stopReplay(); drawChart(); drawTimeline();
+  const svg = $("chart"), tl = $("timeline"), evs = D.timeline, pk = policyKey();
+  svg.classList.add("replaying"); tl.classList.add("replaying"); $("ticker").classList.add("on");
+  $("btn-replay").textContent = "■ Stop"; $("btn-replay").classList.add("stop");
+  setKpi("k-rows", 0); setKpi("k-files", 0);
+  const line = svgAdd("line", { class: "nowline", y1: M.t, y2: H - M.b, x1: -10, x2: -10 });
+  const ring = svgAdd("circle", { class: "nowring", r: 12, cx: -50, cy: -50 });
+  let i = 0, rows = 0, files = 0, prev = null, gapShown = false;
+  const light = (id) => id && svg.querySelector(`.mk[data-id="${id}"]`)?.classList.add("lit");
+  const step = () => {
+    if (i >= evs.length) return finish(rows, files);
+    const e = evs[i], o = ownerLogin(e), blocked = o && !o.pol[pk][0], isLogin = o && e.lid === o.id;
+    if (blocked && !isLogin) { i++; return step(); }           // this statement never ran under the policy
+    const gap = prev ? new Date(e.t) - new Date(prev.t) : 0;
+    if (gap > 2 * 36e5 && !gapShown) {
+      gapShown = true;
+      const h = Math.round(gap / 36e5);
+      tick(e.t, `<span style="color:var(--text-muted)">⏩ ${h >= 48 ? Math.round(h / 24) + " days" : h + " hours"} later…</span>`, rows, files, i / evs.length);
+      line.setAttribute("x1", X(e.t)); line.setAttribute("x2", X(e.t));
+      replay.timer = setTimeout(step, 900); return;
+    }
+    gapShown = false;
+    const x = X(e.t), y = Y(hourOf(e.t));
+    line.setAttribute("x1", x); line.setAttribute("x2", x);
+    ring.setAttribute("cx", x); ring.setAttribute("cy", y);
+    ring.style.stroke = blocked ? "var(--good)" : e.unl || e.files ? "var(--critical)" : "#ffffff";
+    light(e.lid); light(o && o.id);
+    if (!blocked) { rows += e.unl; files += e.files; }
+    const chip = (p) => `<span class="chip ph-${p.replace(/ /g, "-")}">${esc(p)}</span>`;
+    const html = blocked
+      ? `${chip("Blocked")}<b style="color:#7fe596">${esc(e.user)} rejected at sign-in: ${esc(o.pol[pk][1])}.</b> The session never exists.`
+      : `${chip(e.phase)}${esc(e.text)}${e.unl ? ` <b style="color:#ff9a9a">+${fmtN(e.unl)} rows</b>` : ""}${e.files ? ` <b style="color:#ff9a9a">+${e.files} files out</b>` : ""}`;
+    tick(e.t, html, rows, files, (i + 1) / evs.length);
+    setKpi("k-rows", rows); setKpi("k-files", files);
+    tl.querySelectorAll("li.now").forEach((n) => n.classList.remove("now"));
+    const li = tl.querySelector(`li[data-k="${i}"]`);
+    if (li) { li.classList.add("seen", "now"); tl.scrollTo({ top: li.offsetTop - tl.clientHeight / 3, behavior: reduceMotion() ? "auto" : "smooth" }); }
+    const next = evs[i + 1];
+    prev = e; i++;
+    replay.timer = setTimeout(step, blocked ? 2400 : e.unl || e.files ? 1300 : next && next.phase === e.phase ? 650 : 1000);
+  };
+  const finish = (rows, files) => {
+    stopReplay(); render();
+    const done = rows
+      ? `<b>Replay done:</b>&nbsp;${fmtN(rows)} rows and ${files} files left the account, all recorded in the logs. Now turn on <b>Enforce MFA</b> and replay again.`
+      : `<b style="color:#7fe596">Replay done: the attacker never got a session. 0 rows left the account.</b>`;
+    tick(D.timeline[D.timeline.length - 1].t, done, rows, files, 1);
+  };
+  replay.timer = setTimeout(step, 300);
+}
+$("btn-replay").addEventListener("click", () => {
+  if (replay.timer) interrupt("Replay stopped. Press <b>▶ Replay the attack</b> to start again.");
+  else startReplay();
+});
+function drawTable() {
+  const only = $("only-odd").checked;
+  const rows = D.logins.filter((l) => !only || status(l) !== "normal");
+  $("tbl").innerHTML = `<thead><tr><th>Time (UTC)</th><th>User</th><th>IP</th><th>Factors</th><th>Client</th><th>Outcome</th></tr></thead><tbody>` +
+    rows.map((l) => `<tr style="cursor:pointer" data-id="${l.id}"><td>${esc(l.t.slice(0, 16).replace("T", " "))}</td><td>${esc(l.user)}</td><td class="m">${esc(l.ip)}</td>
+      <td>${esc(factors(l))}</td><td>${esc(l.app || l.client)}</td><td>${esc(LABEL[status(l)])}</td></tr>`).join("") + "</tbody>";
+  $("tbl").querySelectorAll("tr[data-id]").forEach((tr) => tr.addEventListener("click", () => select(Number(tr.dataset.id))));
+}
+
+function render() { legend(); drawChart(); drawKpis(); drawJoin(); drawTimeline(); drawTable(); }
+function syncHash() { const h = [state.mfa && "mfa", state.net && "net"].filter(Boolean).join(","); history.replaceState(null, "", h ? "#" + h : location.pathname + location.search); }
+const POLICY_CHANGED = "Policy changed. Press <b>▶ Replay the attack</b> to run it against the new configuration.";
+$("sw-mfa").addEventListener("change", (e) => { state.mfa = e.target.checked; syncHash(); interrupt(POLICY_CHANGED); render(); });
+$("sw-net").addEventListener("change", (e) => { state.net = e.target.checked; syncHash(); interrupt(POLICY_CHANGED); render(); });
+// deep links: index.html#mfa,net opens with the policy switches on; #replay starts the replay
+const HASH = location.hash.slice(1).split(",");
+state.mfa = $("sw-mfa").checked = HASH.includes("mfa"); state.net = $("sw-net").checked = HASH.includes("net");
+$("only-odd").addEventListener("change", drawTable);
+state.sel = (D.logins.filter((l) => l.ok && l.attacker).pop() || D.logins[0]).id;
+drawFindings(); render();
+if (HASH.includes("replay")) startReplay();
+</script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "_comment": "Mirrors the CREATE NETWORK POLICY / CREATE AUTHENTICATION POLICY statements in detection/sql/snowflake/05_mitigations.sql.",
+  "name": "hardened (MFA + network policy)",
+  "network_policy": {"name": "CORP_ONLY", "allowed_ip_list": ["192.0.2.0/24"], "blocked_ip_list": []},
+  "authentication_policy": {
+    "name": "REQUIRE_MFA",
+    "mfa_enrollment": "REQUIRED",
+    "authentication_methods": ["SAML", "PASSWORD", "KEYPAIR"]
+  }
+}

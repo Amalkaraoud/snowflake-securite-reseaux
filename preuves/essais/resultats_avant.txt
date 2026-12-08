@@ -1,0 +1,26 @@
+== P1 rejeu des politiques sur TOUTES les connexions reussies legitimes
+mfa_only avant 18/04 42/98 {'BI_SVC': 34, 'CONTRACTOR_JSMITH': 8}
+mfa_only apres 0/67 {}
+network_only avant 18/04 2/98 {'ANALYST_RCHEN': 2}
+network_only apres 0/67 {}
+hardened avant 18/04 44/98 {'BI_SVC': 34, 'CONTRACTOR_JSMITH': 8, 'ANALYST_RCHEN': 2}
+hardened apres 0/67 {}
+== P2 variantes d'attaque sur SF-04
+reference                                ['CRITICAL']
+user stage @~                            NON DETECTE
+table stage @%ORDERS                     NON DETECTE
+unload direct s3://                      NON DETECTE
+commentaire devant la requete            NON DETECTE
+stage permanent, GET autre session       NON DETECTE
+== P3 timeline
+table dedoublee: attendu 10274551 obtenu 8990039
+attaquant retire la network policy -> containment = 2024-04-15 22:48:00+00:00 ['Response']
+journaux sains: 0
+journaux sains -> exception IndexError list index out of range
+CLI journaux sains -> IndexError
+== P4 DBeaver Ultimate benin sous Windows 11 / renommage client / IP corporate
+faux positif SF-01: [('HIGH', 'ANALYST_RCHEN')]
+client renomme: Counter({('SF-02', 'CRITICAL'): 1, ('SF-02', 'HIGH'): 1, ('SF-03', 'LOW'): 1, ('SF-04', 'CRITICAL'): 1, ('SF-05', 'INFO'): 1})
+depuis IP de confiance + client banal: [('SF-04', 'MEDIUM'), ('SF-04', 'CRITICAL')]
+== P5 attaque pendant la fenetre de reference de 7 jours
+SF-02: 0

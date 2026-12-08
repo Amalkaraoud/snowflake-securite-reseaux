@@ -1,0 +1,10 @@
+{
+  "_comment": "ExampleCo's configuration before 18 April 2024: what most UNC5537 victims had. No network policy, MFA optional.",
+  "name": "as breached (April 2024)",
+  "network_policy": null,
+  "authentication_policy": {
+    "name": "DEFAULT",
+    "mfa_enrollment": "OPTIONAL",
+    "authentication_methods": ["ALL"]
+  }
+}
