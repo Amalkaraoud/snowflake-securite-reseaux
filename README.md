@@ -159,10 +159,10 @@ LICENSE           droits d'utilisation
 
 ## Sources principales
 
-- [Mandiant, UNC5537 Targets Snowflake Customer Instances](https://cloud.google.com/blog/topics/threat-intelligence/unc5537-snowflake-data-theft-extortion), 10 juin 2024
+- [Mandiant, UNC5537 Targets Snowflake Customer Instances](https://cloud.google.com/blog/topics/threat-intelligence/unc5537-snowflake-data-theft-extortion), 
 - [CISA, alerte du 3 juin 2024](https://www.cisa.gov/news-events/alerts/2024/06/03/snowflake-recommends-customers-take-steps-prevent-unauthorized-access)
 - [Snowflake, abandon du mot de passe seul](https://docs.snowflake.com/en/user-guide/security-mfa-rollout)
-- [KrebsOnSecurity, plaidoyer de culpabilité](https://krebsonsecurity.com/2026/08/canadian-man-pleads-guilty-in-snowflake-extortions/), août 2026
+- [KrebsOnSecurity, plaidoyer de culpabilité](https://krebsonsecurity.com/2026/08/canadian-man-pleads-guilty-in-snowflake-extortions/), 
 
 La liste complète et les dates de consultation figurent dans le rapport. MITRE ATT&CK® est une marque de The MITRE Corporation.
 
