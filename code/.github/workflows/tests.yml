@@ -1,0 +1,31 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install pytest (the project itself needs only the standard library)
+        run: python -m pip install pytest
+      - name: Run the tests
+        run: python -m pytest
+      - name: Generated files match their sources
+        if: matrix.python-version == '3.13'
+        run: |
+          python lab/generate_logs.py
+          python tools/build_dashboard.py
+          python tools/build_attack_layer.py
+          git diff --stat --exit-code -- lab/data docs/index.html docs/attack

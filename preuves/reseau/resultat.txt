@@ -1,0 +1,3 @@
+clair.pcap         1459 octets | SQL lisible : OUI | nom SNI lisible : NON
+version TLS négociée : TLSv1.3
+tls.pcap           6015 octets | SQL lisible : NON | nom SNI lisible : OUI

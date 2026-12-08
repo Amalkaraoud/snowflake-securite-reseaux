@@ -1,0 +1,4 @@
+SELECT * massif vers le client, sans stage              NON DETECTE
+stage nomme permanent ou externe, aucun GET             NON DETECTE
+stage permanent, GET 48 h plus tard                     NON DETECTE
+commande masquee par EXECUTE IMMEDIATE (hypothese journal) NON DETECTE

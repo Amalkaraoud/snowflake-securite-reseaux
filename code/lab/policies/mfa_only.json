@@ -1,0 +1,9 @@
+{
+  "name": "MFA only",
+  "network_policy": null,
+  "authentication_policy": {
+    "name": "REQUIRE_MFA",
+    "mfa_enrollment": "REQUIRED",
+    "authentication_methods": ["SAML", "PASSWORD", "KEYPAIR"]
+  }
+}
