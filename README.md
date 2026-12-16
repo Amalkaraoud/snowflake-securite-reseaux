@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/img/logo-fss.png" alt="Logo de la Faculté des Sciences de Sfax" width="140">
+</p>
+
 # Snowflake 2024 (UNC5537) : reconstitution et détection
 
 [![tableau de bord](https://img.shields.io/badge/en%20ligne-tableau%20de%20bord-1F6F8B)](https://amalkaraoud.github.io/snowflake-securite-reseaux/)
