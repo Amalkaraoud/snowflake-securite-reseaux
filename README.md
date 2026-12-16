@@ -1,11 +1,13 @@
-<p align="center">
-  <img src="docs/img/logo-fss.png" alt="Logo de la Faculté des Sciences de Sfax" width="140">
-</p>
+<div align="center">
+
+<p><img src="docs/img/logo-fss.png" alt="Logo de la Faculté des Sciences de Sfax" width="96"></p>
 
 # Snowflake 2024 (UNC5537) : reconstitution et détection
 
-[![tableau de bord](https://img.shields.io/badge/en%20ligne-tableau%20de%20bord-1F6F8B)](https://amalkaraoud.github.io/snowflake-securite-reseaux/)
-[![ATT&CK Navigator](https://img.shields.io/badge/ATT%26CK-Navigator-C8102E)](https://mitre-attack.github.io/attack-navigator/#layerURL=https%3A%2F%2Fraw.githubusercontent.com%2FAmalkaraoud%2Fsnowflake-securite-reseaux%2Fmain%2Fcode%2Fdocs%2Fattack%2Func5537_layer.json)
+[![tableau de bord](https://img.shields.io/badge/en%20ligne-tableau%20de%20bord-334155)](https://amalkaraoud.github.io/snowflake-securite-reseaux/)
+[![ATT&CK Navigator](https://img.shields.io/badge/ATT%26CK-Navigator-334155)](https://mitre-attack.github.io/attack-navigator/#layerURL=https%3A%2F%2Fraw.githubusercontent.com%2FAmalkaraoud%2Fsnowflake-securite-reseaux%2Fmain%2Fcode%2Fdocs%2Fattack%2Func5537_layer.json)
+
+</div>
 
 Projet du module **Sécurité des réseaux** par **Amal Karaoud et Mahdi Ghozzi**, master professionnel Systèmes, réseaux et cloud computing, Faculté des sciences de Sfax (décembre 2026).
 
@@ -25,12 +27,12 @@ cd snowflake-securite-reseaux/code
 python run_demo.py
 ```
 
-| | |
-|---|---|
-| Prérequis | Python 3.10 ou plus ; Git et pytest pour les tests |
-| Technologies | Python (bibliothèque standard), SQL (SQLite pour la démonstration), HTML/JavaScript |
-| Domaines | Détection, analyse de journaux, contrôle d'accès, sécurité cloud et réseau |
-| État | Prototype pédagogique, non validé sur un compte Snowflake réel |
+<table>
+<tr><td><strong>Prérequis</strong></td><td>Python 3.10 ou plus ; Git et pytest pour les tests</td></tr>
+<tr><td><strong>Technologies</strong></td><td>Python (bibliothèque standard), SQL (SQLite pour la démonstration), HTML/JavaScript</td></tr>
+<tr><td><strong>Domaines</strong></td><td>Détection, analyse de journaux, contrôle d'accès, sécurité cloud et réseau</td></tr>
+<tr><td><strong>État</strong></td><td>Prototype pédagogique, non validé sur un compte Snowflake réel</td></tr>
+</table>
 
 ###  [Ouvrir le tableau de bord interactif](https://amalkaraoud.github.io/snowflake-securite-reseaux/)
 
