@@ -178,4 +178,4 @@ La liste complète et les dates de consultation figurent dans le rapport. MITRE 
 
 ## Droits d'utilisation
 
-© Amal Karaoud — Tous droits réservés. La portée de cette mention, dont les droits du binôme et des tiers, est précisée dans le fichier [LICENSE](LICENSE).
+© Amal Karaoud et Mahdi Ghozzi — Tous droits réservés. La portée de cette mention, notamment pour les éléments tiers, est précisée dans le fichier [LICENSE](LICENSE).
